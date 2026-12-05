@@ -1027,7 +1027,12 @@ class _Card extends StatelessWidget {
           ),
         ],
       ),
-      child: child,
+      child: Material(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppConstants.radiusL),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
     );
   }
 }
