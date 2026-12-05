@@ -82,7 +82,7 @@ jobs:
         timeout-minutes: 12
         run: |
           set +e
-          flutter test --reporter expanded --timeout 90s > test_out.txt 2>&1
+          timeout --signal=TERM --kill-after=15s 180s flutter test --reporter expanded --timeout 90s > test_out.txt 2>&1
           code=$?
           cat test_out.txt
           if [ "$code" -ne 0 ]; then
