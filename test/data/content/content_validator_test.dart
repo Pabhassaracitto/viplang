@@ -159,6 +159,29 @@ void main() {
       expect(vi[2], startsWith('Nhắc lại một điểm trước đó'));
     });
 
+    test('Offices Day 1 / Bước 2 giữ đủ hai vế trong đoạn 3', () {
+      final day = AllThemesRegistry.getLesson('theme_01_offices', 1)!;
+      final phase = day.phases.firstWhere((p) => p.phaseTypeStr == 'translate');
+      final en = ContentValidator.splitParagraphs(phase.contentEn);
+      final vi = ContentValidator.splitParagraphs(phase.contentVi);
+
+      // Equal paragraph counts alone cannot detect a missing clause.
+      expect(en, hasLength(3));
+      expect(vi, hasLength(3));
+      expect(en[2], contains('to the employees, these would tend'));
+      expect(en[2], endsWith('than face-to-face conversations.'));
+      expect(vi[2], contains('truyền tải những tin tức quan trọng tới nhân viên.'));
+      expect(vi[2], contains('Các thông báo này có xu hướng trang trọng hơn'));
+      expect(vi[2], endsWith('dễ hiểu hơn so với các cuộc hội thoại trực tiếp.'));
+    });
+
+    test('splitParagraphs giữ dấu phẩy và chuẩn hóa CRLF', () {
+      expect(
+        ContentValidator.splitParagraphs('  First, second.\r\n\r\nThird.  '),
+        ['First, second.', 'Third.'],
+      );
+    });
+
     test('Chủ đề General Business (theme 2) — Day 1 / Bước 1 khớp đoạn', () {
       final day1 = AllThemesRegistry.getLesson(
         'theme_02_general_business',

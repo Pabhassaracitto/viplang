@@ -5,6 +5,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../data/content/all_themes_registry.dart';
+import '../../../core/services/learning_access_service.dart';
+import '../../widgets/locked_lesson_dialog.dart';
 import '../../../data/models/lesson_model.dart';
 import '../../../data/models/theme_model.dart';
 import '../../../data/models/vocab_model.dart';
@@ -17,7 +19,12 @@ class LessonSelectorScreen extends StatelessWidget {
   const LessonSelectorScreen({super.key, required this.theme});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: LearningAccessService.instance,
+    builder: (context, _) => _buildScreen(context),
+  );
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -64,7 +71,8 @@ class LessonSelectorScreen extends StatelessWidget {
                 final dayNumber = index + 1;
                 final isCompleted = dayNumber <= theme.completedDays;
                 final isCurrent = dayNumber == theme.completedDays + 1;
-                final isLocked = dayNumber > theme.completedDays + 1;
+                final isLocked = dayNumber > theme.completedDays + 1 &&
+                    !LearningAccessService.instance.isFreeStudyEnabled;
   
                 return _DayCard(
                   dayNumber: dayNumber,
@@ -451,18 +459,7 @@ class _DayCard extends StatelessWidget {
   }
 
   void _showLockedMessage(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Hoàn thành ngày trước để mở khóa!'),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.warning,
-        action: SnackBarAction(
-          label: 'OK',
-          textColor: Colors.white,
-          onPressed: () {},
-        ),
-      ),
-    );
+    showLockedLessonDialog(context);
   }
 
   void _showDayOptions(BuildContext context, LessonDay? lesson) {

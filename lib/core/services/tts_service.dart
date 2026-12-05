@@ -25,7 +25,7 @@ class TtsService {
   int _sessionId = 0;
 
   /// Hoàn tất khi engine báo đọc xong (hoặc lỗi/huỷ) 1 đoạn.
-  Completer<void>? _utterance;
+  Completer<bool>? _utterance;
 
   /// Cho UI lắng nghe để đổi icon phát ↔ dừng.
   final ValueNotifier<bool> speakingNotifier = ValueNotifier<bool>(false);
@@ -66,39 +66,47 @@ class TtsService {
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
 
-    // Chọn giọng tốt nhất có sẵn trên thiết bị
-    final voices = await _tts.getVoices;
-    if (voices != null) {
-      final preferred = (voices as List).firstWhere(
-        (v) =>
-            v['locale']?.toString().startsWith('en') == true &&
-            v['name']?.toString().toLowerCase().contains('female') == true,
-        orElse: () => null,
-      );
-      if (preferred != null) {
-        await _tts.setVoice({
-          'name': preferred['name'],
-          'locale': preferred['locale'],
-        });
+    // Enumerating voices is optional: some browsers expose an empty list or
+    // throw while their voices are still loading. Keep the default en-US voice.
+    try {
+      // Chọn giọng tốt nhất có sẵn trên thiết bị
+      final voices = await _tts.getVoices;
+      if (voices != null) {
+        final preferred = (voices as List).firstWhere(
+          (v) =>
+              v['locale']?.toString().startsWith('en') == true &&
+              v['name']?.toString().toLowerCase().contains('female') == true,
+          orElse: () => null,
+        );
+        if (preferred != null) {
+          await _tts.setVoice({
+            'name': preferred['name'],
+            'locale': preferred['locale'],
+          });
+        }
       }
+    } catch (e) {
+      debugPrint('⚠️ Dùng giọng tiếng Anh mặc định: $e');
     }
 
     _tts.setCompletionHandler(() => _finishUtterance());
-    _tts.setCancelHandler(() => _finishUtterance());
+    _tts.setCancelHandler(() => _finishUtterance(successful: false));
     _tts.setErrorHandler((msg) {
       debugPrint('❌ TTS Error: $msg');
-      _finishUtterance();
+      _finishUtterance(successful: false);
     });
 
     _isInitialized = true;
   }
 
-  void _finishUtterance() {
+  void _finishUtterance({bool successful = true}) {
     _isSpeaking = false;
     speakingNotifier.value = false;
     final completer = _utterance;
     _utterance = null;
-    if (completer != null && !completer.isCompleted) completer.complete();
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(successful);
+    }
   }
 
   /// Phát âm 1 câu/1 từ — không chờ đọc xong (giữ nguyên API cũ).
@@ -133,33 +141,38 @@ class TtsService {
     if (!isEnabled) return false;
 
     await stop();
-    await _ensureInitialized();
-    await _tts.setSpeechRate(_preferredRate);
-
     final session = ++_sessionId;
-    _isSpeaking = true;
-    speakingNotifier.value = true;
-
     try {
+      await _ensureInitialized();
+      if (session != _sessionId) return false;
+      await _tts.setSpeechRate(_preferredRate);
       for (final chunk in chunks) {
-        if (session != _sessionId) return false; // đã bị stop()
-        final completer = Completer<void>();
+        if (session != _sessionId) return false;
+        final completer = Completer<bool>();
         _utterance = completer;
-        await _tts.speak(chunk);
-        await completer.future.timeout(
+        _isSpeaking = true;
+        speakingNotifier.value = true;
+        final result = await _tts.speak(chunk);
+        if (result == 0) {
+          _finishUtterance(successful: false);
+        }
+        final completed = await completer.future.timeout(
           _estimatedDuration(chunk),
-          onTimeout: () {},
+          onTimeout: () => false,
         );
+        if (!completed || session != _sessionId) {
+          if (session == _sessionId) await stop();
+          return false;
+        }
       }
+      return session == _sessionId;
     } catch (e) {
       debugPrint('❌ TTS speakLongText: $e');
-      _finishUtterance();
+      if (session == _sessionId) await stop();
       return false;
+    } finally {
+      if (session == _sessionId) _finishUtterance();
     }
-
-    if (session != _sessionId) return false;
-    _finishUtterance();
-    return true;
   }
 
   /// Trần thời gian chờ 1 đoạn — chỉ là lưới an toàn khi engine không báo xong.
@@ -172,7 +185,7 @@ class TtsService {
     speakingNotifier.value = false;
     final completer = _utterance;
     _utterance = null;
-    if (completer != null && !completer.isCompleted) completer.complete();
+    if (completer != null && !completer.isCompleted) completer.complete(false);
     try {
       await _tts.stop();
     } catch (e) {

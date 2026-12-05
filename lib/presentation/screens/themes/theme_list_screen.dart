@@ -7,6 +7,8 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../data/models/theme_model.dart';
+import '../../../core/services/learning_access_service.dart';
+import '../../widgets/locked_lesson_dialog.dart';
 import '../../blocs/theme_bloc/theme_bloc.dart';
 import '../lesson/lesson_selector_screen.dart';
 
@@ -25,7 +27,12 @@ class _ThemeListScreenState extends State<ThemeListScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: LearningAccessService.instance,
+    builder: (context, _) => _buildScreen(context),
+  );
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -193,7 +200,8 @@ class _ThemeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = AppColors.themeColors[index % AppColors.themeColors.length];
-    final isLocked = !theme.isUnlocked;
+    final isLocked = !theme.isUnlocked &&
+        !LearningAccessService.instance.isFreeStudyEnabled;
 
     return GestureDetector(
       onTap: isLocked
@@ -353,29 +361,6 @@ class _ThemeCard extends StatelessWidget {
   }
 
   void _showLockedDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppConstants.radiusL),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.lock_rounded, color: AppColors.secondary),
-            SizedBox(width: 8),
-            Text('Chưa mở khóa'),
-          ],
-        ),
-        content: const Text(
-          'Hãy hoàn thành chủ đề trước để mở khóa chủ đề này!\n\nKiên trì là chìa khóa thành công.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Hiểu rồi'),
-          ),
-        ],
-      ),
-    );
+    showLockedLessonDialog(context);
   }
 }

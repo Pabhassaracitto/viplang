@@ -744,7 +744,7 @@ The office theme also uses verbal announcements and written memos to communicate
 
 Trong văn phòng, các tình huống sẽ là về các vấn đề gồm họp hành, thông báo nội bộ, thư tín, bản fax, thư điện tử, các phòng ban, tất cả các loại thiết bị văn phòng mà cần được quan tâm như là máy phô-tô, máy fax, máy tính, máy điều hòa, hay điện thoại.
 
-Chuyên đề Văn phòng này cũng sử dụng các thông báo bằng lời và các thông báo nội bộ dưới dạng viết để truyền tải những tin tức quan trọng tới nhân viên.''',
+Chuyên đề Văn phòng này cũng sử dụng các thông báo bằng lời và các thông báo nội bộ dưới dạng viết để truyền tải những tin tức quan trọng tới nhân viên. Các thông báo này có xu hướng trang trọng hơn và do đó dễ hiểu hơn so với các cuộc hội thoại trực tiếp.''',
       ),
 
       // PHASE 3: MIND GAME

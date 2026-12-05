@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'audio_path_resolver.dart';
 import 'download_service.dart';
+import 'browser_audio_store.dart';
 import 'local_file_store.dart';
 
 /// Một nguồn MP3 người dùng chọn.
@@ -193,8 +194,8 @@ class AudioImportService {
     final skipped = <SkippedFile>[];
     final targetDir = await DownloadService.instance.audioDirectoryPath;
 
-    // Web: không có kho audio trên máy → không nhập được.
-    if (targetDir == null) {
+    // Native needs a target directory; web stores user-selected bytes in Hive.
+    if (targetDir == null && !kIsWeb) {
       return AudioImportResult(
         skipped: [
           for (final s in sources)
@@ -203,7 +204,7 @@ class AudioImportService {
       );
     }
 
-    await LocalFileStore.ensureDirectory(targetDir);
+    if (targetDir != null) await LocalFileStore.ensureDirectory(targetDir);
 
     for (final source in sources) {
       final name = source.name;
@@ -225,7 +226,35 @@ class AudioImportService {
         continue;
       }
 
-      final targetPath = joinLocalPath(targetDir, canonical);
+      // Browser imports are persisted as bytes in IndexedDB, not as paths.
+      if (kIsWeb) {
+        try {
+          final read = source.readBytes;
+          if (read == null) {
+            skipped.add(SkippedFile(name, 'Không đọc được dữ liệu file đã chọn'));
+            continue;
+          }
+          final bytes = await read();
+          if (bytes.length < minValidBytes || _looksLikeHtml(bytes)) {
+            skipped.add(SkippedFile(name, 'File quá nhỏ hoặc không phải audio hợp lệ'));
+            continue;
+          }
+          final replaced = await BrowserAudioStore.contains(canonical);
+          await BrowserAudioStore.write(canonical, bytes);
+          imported.add(ImportedTrack(
+            sourceName: name,
+            targetName: canonical,
+            bytes: bytes.length,
+            replaced: replaced,
+          ));
+        } catch (e) {
+          skipped.add(SkippedFile(name,
+              'Không lưu được file (kiểm tra dung lượng/quyền lưu trình duyệt): $e'));
+        }
+        continue;
+      }
+
+      final targetPath = joinLocalPath(targetDir!, canonical);
 
       try {
         final replaced = await LocalFileStore.exists(targetPath);

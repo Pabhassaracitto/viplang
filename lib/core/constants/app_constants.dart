@@ -2,7 +2,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'VipLang';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.1';
 
   // Hive Box Names
   static const String themeBox = 'themes_box';

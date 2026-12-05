@@ -60,7 +60,8 @@ Bảng này là **kết quả rà soát codebase + GitHub Actions + Releases t�
 | Học, bài tập, quiz, mind game | ✅ | ✅ |
 | Tiến độ, streak, XP, mục tiêu | ✅ (Hive) | ✅ (Hive → IndexedDB) |
 | Nghe audio bài học | MP3 đã tải / đã nhập, hoặc tải khi cần | Phát trực tiếp từ máy chủ (Supabase → GitHub Releases) |
-| Tải toàn bộ audio · xóa audio · nhập MP3 | ✅ | ❌ (ẩn trong Cài đặt, thay bằng ghi chú) |
+| Nhập MP3 file / thư mục | ✅ | ✅ lưu trong IndexedDB; tùy trình duyệt hỗ trợ chọn thư mục |
+| Tải toàn bộ audio từ máy chủ | ✅ | ❌ phát trực tiếp |
 | Nhắc học bằng thông báo | ✅ Android / iOS / macOS | ❌ (công tắc bị vô hiệu) |
 | TTS đọc từ / đọc bài | ✅ | ✅ (Web Speech API) |
 | Dùng offline | ✅ (sau khi tải audio) | ❌ cần mạng để nghe audio |

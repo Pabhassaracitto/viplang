@@ -16,6 +16,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.10'
           channel: 'stable'
           cache: true
 
@@ -78,3 +79,36 @@ jobs:
           path: analyze_out.txt
           if-no-files-found: ignore
 
+      - name: Run tests (including bilingual content regressions)
+        timeout-minutes: 12
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=15s 180s flutter test --reporter expanded --timeout 90s > test_out.txt 2>&1
+          code=$?
+          cat test_out.txt
+          if [ "$code" -ne 0 ]; then
+            python3 - <<'PYTEST'
+          from pathlib import Path
+          lines = Path('test_out.txt').read_text().splitlines()
+          selected = set()
+          for i, line in enumerate(lines):
+              if any(key in line for key in ('[E]', 'EXCEPTION', 'Expected:', 'Actual:')):
+                  selected.update(range(max(0, i - 2), min(len(lines), i + 30)))
+          text = '\n'.join(lines[i] for i in sorted(selected))[-18000:]
+          if not text:
+              text = '\n'.join(lines)[-3000:]
+          for offset in range(0, len(text), 3000):
+              chunk = text[offset:offset + 3000]
+              chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::Flutter test failures: {chunk}')
+          PYTEST
+          fi
+          exit "$code"
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: test_out.txt
+          if-no-files-found: ignore

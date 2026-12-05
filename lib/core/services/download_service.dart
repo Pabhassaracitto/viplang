@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'local_file_store.dart';
+import 'browser_audio_store.dart';
 
 /// Phân loại nguyên nhân tải thất bại — để UI báo đúng lỗi thay vì
 /// luôn báo "lỗi kết nối mạng" của thiết bị.
@@ -117,6 +118,7 @@ class DownloadService {
 
   /// Kiểm tra xem file đã được tải về local chưa
   Future<bool> isDownloaded(String fileName) async {
+    if (kIsWeb) return BrowserAudioStore.contains(fileName);
     final path = await _localPath;
     if (path == null) return false;
     return LocalFileStore.exists(joinLocalPath(path, fileName));
@@ -139,6 +141,7 @@ class DownloadService {
 
   /// Tổng số file audio đã tải + tổng dung lượng (bytes)
   Future<({int fileCount, int totalBytes})> getDownloadedStats() async {
+    if (kIsWeb) return BrowserAudioStore.stats();
     final path = await _localPath;
     var fileCount = 0;
     var totalBytes = 0;

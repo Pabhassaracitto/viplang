@@ -3,6 +3,20 @@ import 'package:viplang/core/services/audio_path_resolver.dart';
 import 'package:viplang/data/content/all_themes_registry.dart';
 
 void main() {
+  test('absolute book tracks map to player indices without selecting wrong MP3', () {
+    for (var absolute = 3; absolute <= 54; absolute++) {
+      final relative = AudioPathResolver.relativeTrackForAbsoluteTrack(absolute)!;
+      expect(relative, inInclusiveRange(1, 4));
+      final themeNumber = (absolute - 3) ~/ 4 + 1;
+      expect(
+        AudioPathResolver.instance.getFileName('theme_${themeNumber}_test', relative),
+        AudioPathResolver.fileNameForAbsoluteTrack(absolute),
+      );
+    }
+    expect(AudioPathResolver.relativeTrackForAbsoluteTrack(2), isNull);
+    expect(AudioPathResolver.relativeTrackForAbsoluteTrack(55), isNull);
+  });
+
   final resolver = AudioPathResolver.instance;
 
   group('AudioPathResolver.getFileName', () {
