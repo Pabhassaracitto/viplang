@@ -273,18 +273,18 @@ jobs:
           path: artifacts
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.TAG_NAME }}
-          name: Release ${{ env.TAG_NAME }}
-          target_commitish: ${{ steps.source.outputs.sha }}
-          files: |
-            artifacts/android-apk/*.apk
-            artifacts/android-appbundle/*.aab
-            artifacts/windows-zip/*.zip
-            artifacts/ios-ipa/*.ipa
-            artifacts/linux-zip/*.zip
-          generate_release_notes: true
+      - name: Publish verified packages
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          # Avoid rewriting target_commitish on an existing release: GitHub can
+          # reject that metadata update when the target contains workflow files.
+          if ! gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" --repo "$GITHUB_REPOSITORY" \
+              --target "$RELEASE_SOURCE_SHA" --title "Release $TAG_NAME" \
+              --generate-notes
+          fi
+          mapfile -d '' files < <(find artifacts -type f \( -name '*.apk' -o -name '*.aab' -o -name '*.ipa' -o -name '*.zip' \) -print0)
+          [ "${#files[@]}" -gt 0 ] || { echo 'No release packages found'; exit 1; }
+          gh release upload "$TAG_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
