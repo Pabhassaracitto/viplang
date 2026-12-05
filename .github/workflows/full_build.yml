@@ -11,6 +11,11 @@ on:
         required: false
         type: string
         default: ''
+      artifact_run_id:
+        description: 'Reuse successful artifacts from this branch (same application sources); leave empty to build'
+        required: false
+        type: string
+        default: ''
       create_release:
         description: 'Tạo GitHub Release cho tag này?'
         required: false
@@ -34,12 +39,13 @@ on:
         default: false
 permissions:
   contents: write
+  actions: read
 env:
   TAG_NAME: ${{ github.event.inputs.tag_name != '' && github.event.inputs.tag_name || github.ref_name }}
 jobs:
   build-android:
     name: Build Android APK
-    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_android == 'true'
+    if: (github.event.inputs.artifact_run_id == '' || github.event.inputs.artifact_run_id == null) && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_android == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -110,7 +116,7 @@ jobs:
           path: build/app/outputs/bundle/release/VipLang-Android-*.aab
   build-windows:
     name: Build Windows App
-    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_windows == 'true'
+    if: (github.event.inputs.artifact_run_id == '' || github.event.inputs.artifact_run_id == null) && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_windows == 'true')
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -146,7 +152,7 @@ jobs:
           path: VipLang-Windows-*.zip
   build-ios:
     name: Build iOS IPA (sideload)
-    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_ios == 'true'
+    if: (github.event.inputs.artifact_run_id == '' || github.event.inputs.artifact_run_id == null) && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_ios == 'true')
     runs-on: macos-latest
     steps:
       - name: Checkout code
@@ -188,7 +194,7 @@ jobs:
           path: VipLang-iOS-*.ipa
   build-linux:
     name: Build Linux App
-    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_linux == 'true'
+    if: (github.event.inputs.artifact_run_id == '' || github.event.inputs.artifact_run_id == null) && (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_linux == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -229,16 +235,50 @@ jobs:
       (startsWith(github.ref, 'refs/tags/') || github.event.inputs.create_release == 'true')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify artifact provenance
+        id: source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_RUN_ID: ${{ inputs.artifact_run_id }}
+        run: |
+          run_id="${SOURCE_RUN_ID:-${{ github.run_id }}}"
+          sha="${{ github.sha }}"
+          if [ -n "$SOURCE_RUN_ID" ]; then
+            [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || exit 1
+            gh api "repos/${{ github.repository }}/actions/runs/$SOURCE_RUN_ID" > source_run.json
+            python3 - <<'PYSOURCE'
+          import json, os
+          run = json.load(open('source_run.json'))
+          assert run['conclusion'] == 'success', 'Source build must have succeeded'
+          assert run['head_branch'] == os.environ['GITHUB_REF_NAME'], 'Source must be this branch'
+          assert run['path'] == '.github/workflows/full_build.yml', 'Wrong source workflow'
+          PYSOURCE
+            sha=$(python3 -c "import json; print(json.load(open('source_run.json'))['head_sha'])")
+            git merge-base --is-ancestor "$sha" HEAD
+            # Workflow/docs-only changes may reuse binaries; any application
+            # source, asset, dependency or platform change requires a new build.
+            git diff --exit-code "$sha" HEAD -- lib assets pubspec.yaml pubspec.lock android ios web windows linux macos
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: Release ${{ env.TAG_NAME }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.source.outputs.sha }}
           files: |
             artifacts/android-apk/*.apk
             artifacts/android-appbundle/*.aab
