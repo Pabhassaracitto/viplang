@@ -88,9 +88,18 @@ jobs:
           if [ "$code" -ne 0 ]; then
             python3 - <<'PYTEST'
           from pathlib import Path
-          text = Path('test_out.txt').read_text()[-3500:]
-          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-          print(f'::error::Flutter test failures: {text}')
+          lines = Path('test_out.txt').read_text().splitlines()
+          selected = set()
+          for i, line in enumerate(lines):
+              if any(key in line for key in ('[E]', 'EXCEPTION', 'Expected:', 'Actual:')):
+                  selected.update(range(max(0, i - 2), min(len(lines), i + 30)))
+          text = '\n'.join(lines[i] for i in sorted(selected))[-18000:]
+          if not text:
+              text = '\n'.join(lines)[-3000:]
+          for offset in range(0, len(text), 3000):
+              chunk = text[offset:offset + 3000]
+              chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::Flutter test failures: {chunk}')
           PYTEST
           fi
           exit "$code"

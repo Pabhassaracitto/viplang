@@ -65,6 +65,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<OutlinedButton>(confirm).onPressed, isNotNull);
     await tester.tap(confirm);
+    // Hive writes use real filesystem I/O, not the widget test's fake clock.
+    await tester.runAsync(() async {
+      await Hive.box(AppConstants.settingsBox).flush();
+      if (bloc.state is! ThemeLoaded) {
+        await bloc.stream.firstWhere((state) => state is ThemeLoaded);
+      }
+    });
     await tester.pumpAndSettle();
     expect(LearningAccessService.instance.isFreeStudyEnabled, isTrue);
     final themes = Hive.box<ThemeModel>(AppConstants.themeBox).values;
@@ -76,6 +83,7 @@ void main() {
     expect(Hive.box<UserProgressModel>(AppConstants.progressBox).isEmpty, isTrue);
 
     await tester.tap(find.text('Tắt học vượt, trở về tuần tự'));
+    await tester.runAsync(() => Hive.box(AppConstants.settingsBox).flush());
     await tester.pumpAndSettle();
     expect(LearningAccessService.instance.isFreeStudyEnabled, isFalse);
     expect(unlock, findsOneWidget);
