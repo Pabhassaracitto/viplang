@@ -52,6 +52,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.10'
           channel: 'stable'
           cache: true
       - name: Create empty asset directories if missing
@@ -119,6 +120,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.10'
           channel: 'stable'
           cache: false
       - name: Enable Windows Desktop
@@ -152,6 +154,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.10'
           channel: 'stable'
           cache: true
       - name: Create empty asset directories if missing
@@ -197,6 +200,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.38.10'
           channel: 'stable'
       - name: Enable Linux Desktop
         run: flutter config --enable-linux-desktop
