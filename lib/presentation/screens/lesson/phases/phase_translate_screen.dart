@@ -6,6 +6,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/constants/app_text_styles.dart';
+import '../../../../data/content/content_validator.dart';
 import '../../../../data/models/lesson_model.dart';
 
 class PhaseTranslateScreen extends StatefulWidget {
@@ -50,14 +51,10 @@ class _PhaseTranslateScreenState extends State<PhaseTranslateScreen> {
       viText = widget.fallbackContentVi!;
     }
 
-    final enSentences = enText
-        .split('\n\n')
-        .where((s) => s.trim().isNotEmpty)
-        .toList();
-    final viSentences = viText
-        .split('\n\n')
-        .where((s) => s.trim().isNotEmpty)
-        .toList();
+    // Keep paragraph boundaries identical to content validation. A comma is
+    // part of a sentence, not a boundary between translation items.
+    final enSentences = ContentValidator.splitParagraphs(enText);
+    final viSentences = ContentValidator.splitParagraphs(viText);
 
     if (enSentences.isEmpty) return _getFallbackItems();
 

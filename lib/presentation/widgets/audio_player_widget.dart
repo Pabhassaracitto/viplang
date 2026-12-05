@@ -15,6 +15,7 @@ import '../../core/services/hive_service.dart';
 import '../../core/services/local_file_store.dart';
 import '../../core/services/safe_audio_service.dart';
 import '../../core/services/tts_service.dart';
+import '../../core/services/browser_audio_store.dart';
 
 /// Trình phát audio của bài học.
 ///
@@ -22,7 +23,7 @@ import '../../core/services/tts_service.dart';
 /// 1. MP3 thật đã có sẵn trong máy (file đã tải về / import thủ công).
 /// 2. MP3 đóng gói sẵn trong assets.
 /// 3. Tải MP3 từ máy chủ (Supabase → GitHub Releases) khi bấm nút cam.
-/// 4. **Chỉ khi 3 bước trên không dùng được** mới hiện lựa chọn nghe bằng
+/// 4. Khi MP3 thiếu, đang tải hoặc phát lỗi, luôn có lựa chọn nghe bằng
 ///    giọng đọc máy (TTS) để buổi học không bị tắc — xem [ttsText].
 class AudioPlayerWidget extends StatefulWidget {
   final String? audioUrl;
@@ -65,7 +66,6 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   bool _isLooping = false;
 
   bool _isAudioAvailable = false;
-  bool _isLocalAvailable = false;
   bool _isServerAvailable = true;
   String _fileName = '';
 
@@ -77,9 +77,10 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
 
   /// MP3 thật KHÔNG dùng được → mới đề xuất nghe TTS.
   bool get _mp3Unavailable =>
-      !_isAudioAvailable || (_hasError && !_isLocalAvailable);
+      !_isAudioAvailable || _hasError;
 
-  bool get _showTtsFallback => _hasTtsText && _mp3Unavailable;
+  bool get _showTtsFallback =>
+      _hasTtsText && (_mp3Unavailable || _isLoading || _isTtsSpeaking);
 
   Future<void> _toggleLoop() async {
     setState(() {
@@ -147,64 +148,83 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     _player.positionStream.listen((p) {
       if (!mounted) return;
       setState(() => _position = p);
-      
+
       // ✅ Fix: Khi bật chế độ lặp (hoặc phát bình thường), nếu vị trí phát đạt >= 95% thời lượng hoặc cách cuối < 1s,
       // coi như đã nghe xong để kích hoạt nút "Tiếp tục" ở Phase 1.
       if (_duration > Duration.zero &&
-          (p >= _duration - const Duration(seconds: 1) || 
+          (p >= _duration - const Duration(seconds: 1) ||
            p.inMilliseconds >= _duration.inMilliseconds * 0.95)) {
         widget.onPlayComplete?.call();
       }
     });
 
-    // Kiểm tra tính khả dụng trước
-    debugPrint('[AudioPlayer] _initAudio: url=${widget.audioUrl}, themeId=${widget.themeId}, trackNum=${widget.trackNum}');
-    if (widget.themeId != null && widget.trackNum != null) {
-      _fileName = AudioPathResolver.instance.getFileName(widget.themeId!, widget.trackNum!);
-      final isLocal = await DownloadService.instance.isDownloaded(_fileName);
-      final available = isLocal || await SafeAudioService.instance.isAudioAvailable(widget.themeId!, widget.trackNum!);
-      final serverAvailable = AudioPathResolver.instance.isServerFileAvailable(_fileName);
+    _player.playbackEventStream.listen((_) {}, onError: (Object error) {
+      if (!mounted) return;
       setState(() {
-        _isAudioAvailable = available;
-        _isLocalAvailable = isLocal;
-        _isServerAvailable = serverAvailable;
+        _hasError = true;
+        _isLoading = false;
       });
-    } else if (widget.audioUrl != null && widget.audioUrl!.isNotEmpty) {
-      final pathParts = widget.audioUrl!.split('/');
-      _fileName = pathParts.last;
-      
-      final isLocal = await DownloadService.instance.isDownloaded(_fileName);
-      final isAssetAvailable = widget.audioUrl!.startsWith('assets/')
-          ? await SafeAudioService.instance.isAssetAvailable(widget.audioUrl!)
-          : true; // URL http luôn coi là Streamable
-      final serverAvailable = AudioPathResolver.instance.isServerFileAvailable(_fileName);
+    });
 
+    try {
+      // Kiểm tra tính khả dụng trước
+      debugPrint('[AudioPlayer] _initAudio: url=${widget.audioUrl}, themeId=${widget.themeId}, trackNum=${widget.trackNum}');
+      if (widget.themeId != null && widget.trackNum != null) {
+        _fileName = AudioPathResolver.instance.getFileName(widget.themeId!, widget.trackNum!);
+        final isLocal = await DownloadService.instance.isDownloaded(_fileName);
+        final available = isLocal || await SafeAudioService.instance.isAudioAvailable(widget.themeId!, widget.trackNum!);
+        final serverAvailable = AudioPathResolver.instance.isServerFileAvailable(_fileName);
+        if (!mounted) return;
+        setState(() {
+          _isAudioAvailable = available;
+          _isServerAvailable = serverAvailable;
+        });
+      } else if (widget.audioUrl != null && widget.audioUrl!.isNotEmpty) {
+        final pathParts = widget.audioUrl!.split('/');
+        _fileName = pathParts.last;
+
+        final isLocal = await DownloadService.instance.isDownloaded(_fileName);
+        final isAssetAvailable = widget.audioUrl!.startsWith('assets/')
+            ? await SafeAudioService.instance.isAssetAvailable(widget.audioUrl!)
+            : true; // URL http luôn coi là Streamable
+        final serverAvailable = AudioPathResolver.instance.isServerFileAvailable(_fileName);
+
+        if (!mounted) return;
+        setState(() {
+          _isAudioAvailable = isLocal || isAssetAvailable;
+          _isServerAvailable = serverAvailable;
+        });
+      } else {
+        // Không có nguồn MP3 nào (bài chưa gán track) → chỉ còn lựa chọn TTS.
+        setState(() {
+          _isAudioAvailable = false;
+          _isServerAvailable = false;
+        });
+      }
+
+      if (!mounted) return;
+
+      // Load audio nếu file đã có sẵn
+      if (_isAudioAvailable) {
+        await _loadAudio();
+      }
+
+      // Áp dụng tốc độ mặc định đã lưu (sau khi player sẵn sàng)
+      if (_speed != 1.0) {
+        await _player.setSpeed(_speed);
+      }
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _isAudioAvailable = isLocal || isAssetAvailable;
-        _isLocalAvailable = isLocal;
-        _isServerAvailable = serverAvailable;
+        _hasError = true;
+        _isLoading = false;
       });
-    } else {
-      // Không có nguồn MP3 nào (bài chưa gán track) → chỉ còn lựa chọn TTS.
-      setState(() {
-        _isAudioAvailable = false;
-        _isLocalAvailable = false;
-        _isServerAvailable = false;
-      });
-    }
-
-    // Load audio nếu file đã có sẵn
-    if (_isAudioAvailable) {
-      await _loadAudio();
-    }
-
-    // Áp dụng tốc độ mặc định đã lưu (sau khi player sẵn sàng)
-    if (_speed != 1.0) {
-      await _player.setSpeed(_speed);
+      debugPrint('Không chuẩn bị được MP3, vẫn có thể dùng TTS: $e');
     }
   }
 
   Future<void> _loadAudio() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _hasError = false;
@@ -212,13 +232,25 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
 
     try {
       // 1. Thử tải từ file local đã download trước (cho tất cả trường hợp có _fileName)
-      //    Trên Web không có file local → bỏ qua, phát trực tiếp từ máy chủ.
+      //    Web reads imported bytes; native reads the saved file path.
       if (_fileName.isNotEmpty) {
         final isDownloaded = await DownloadService.instance.isDownloaded(_fileName);
-        if (isDownloaded) {
+        if (isDownloaded && kIsWeb) {
+          final bytes = await BrowserAudioStore.read(_fileName);
+          if (bytes != null) {
+            await _player.setUrl(Uri.dataFromBytes(bytes,
+                mimeType: 'audio/mpeg').toString());
+            if (!mounted) return;
+            setState(() => _isLoading = false);
+            await _maybeAutoPlay();
+            return;
+          }
+        }
+        if (isDownloaded && !kIsWeb) {
           final localPath = await DownloadService.instance.getLocalPathForFile(_fileName);
           if (localPath != null && await LocalFileStore.exists(localPath)) {
             await _player.setFilePath(localPath);
+            if (!mounted) return;
             setState(() => _isLoading = false);
             await _maybeAutoPlay();
             return;
@@ -241,7 +273,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
           await _player.setAsset(widget.audioUrl!);
         }
       }
-      
+
+      if (!mounted) return;
       setState(() => _isLoading = false);
       await _maybeAutoPlay();
     } catch (e) {
@@ -256,7 +289,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
 
   /// Tự phát nếu widget yêu cầu (quiz nghe hiểu / nghe lại câu).
   Future<void> _maybeAutoPlay() async {
-    if (!widget.autoPlay || _hasError || !mounted) return;
+    if (!widget.autoPlay || _hasError || _isTtsSpeaking || !mounted) return;
     try {
       if (_player.processingState == ProcessingState.completed) {
         await _player.seek(Duration.zero);
@@ -290,7 +323,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
       if (result.isSuccess) {
         setState(() {
           _isAudioAvailable = true;
-          _isLocalAvailable = true;
+
           _hasError = false;
         });
         await _loadAudio();
@@ -342,6 +375,11 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   }
 
   Future<void> _togglePlay() async {
+    if (_isTtsSpeaking) {
+      await TtsService.instance.stop();
+      if (!mounted) return;
+      setState(() => _isTtsSpeaking = false);
+    }
     if (_hasError) {
       await _loadAudio();
       return;
@@ -377,7 +415,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Giọng đọc máy đang tắt. Bật lại ở Cài đặt → Phát âm → "Đọc từ bằng TTS".',
+            'Giọng đọc máy đang tắt. Bật lại ở Cài đặt → Phát âm → "Đọc từ và bài học bằng TTS".',
           ),
           backgroundColor: AppColors.warning,
         ),
@@ -386,12 +424,27 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     }
 
     setState(() => _isTtsSpeaking = true);
-    final finished = await TtsService.instance.speakLongText(widget.ttsText!);
-    if (!mounted) return;
-    setState(() => _isTtsSpeaking = false);
-
-    // Nghe hết bài bằng TTS cũng tính là đã nghe → mở nút "Tiếp tục".
-    if (finished) widget.onPlayComplete?.call();
+    try {
+      await _player.pause();
+      final finished = await TtsService.instance.speakLongText(widget.ttsText!);
+      if (!mounted) return;
+      // Only successful, complete speech can satisfy the listening exercise.
+      if (finished) {
+        widget.onPlayComplete?.call();
+      } else if (_isTtsSpeaking) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Chưa đọc hết bài. Nếu không có tiếng, hãy cài/bật giọng tiếng Anh trên thiết bị hoặc trình duyệt rồi thử lại.'),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Không khởi động được giọng đọc. Hãy kiểm tra giọng tiếng Anh trên thiết bị/trình duyệt.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _isTtsSpeaking = false);
+    }
   }
 
   String _formatDuration(Duration d) {
@@ -703,7 +756,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: _isDownloading ? null : _toggleTts,
+              onPressed: _toggleTts,
               icon: Icon(
                 _isTtsSpeaking ? Icons.stop_rounded : Icons.headset_mic_rounded,
                 size: 18,

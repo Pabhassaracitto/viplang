@@ -78,3 +78,5 @@ jobs:
           path: analyze_out.txt
           if-no-files-found: ignore
 
+      - name: Run tests (including bilingual content regressions)
+        run: flutter test

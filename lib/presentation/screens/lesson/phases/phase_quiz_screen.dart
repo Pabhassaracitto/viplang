@@ -1,6 +1,8 @@
 // lib/presentation/screens/lesson/phases/phase_quiz_screen.dart
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/services/audio_path_resolver.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../../../core/constants/app_colors.dart';
@@ -59,12 +61,15 @@ class _PhaseQuizScreenState extends State<PhaseQuizScreen>
     return widget.transcripts[key];
   }
 
-  /// Số thứ tự track trong theme (`track_03` → 3) để tìm file đã tải về máy.
+  /// Player expects 1–4 within a theme, not the book's absolute track 3–54.
   int? get _trackNumber {
     final key = _currentQuestion.audioTrackKey;
     if (key == null) return null;
     final match = RegExp(r'(\d+)').firstMatch(key);
-    return match == null ? null : int.tryParse(match.group(1)!);
+    final absolute = match == null ? null : int.tryParse(match.group(1)!);
+    return absolute == null
+        ? null
+        : AudioPathResolver.relativeTrackForAbsoluteTrack(absolute);
   }
 
   String _resolveAudioPath(String? trackKey) {

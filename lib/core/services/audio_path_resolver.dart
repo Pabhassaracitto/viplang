@@ -93,6 +93,15 @@ class AudioPathResolver {
     return _existingServerFiles.contains(fileName);
   }
 
+  /// Convert the book's absolute track number (3–54) to the player's
+  /// per-theme index (1–4). Never pass an absolute number to getFileName.
+  static int? relativeTrackForAbsoluteTrack(int absoluteTrack) {
+    if (absoluteTrack < firstAbsoluteTrack || absoluteTrack > lastAbsoluteTrack) {
+      return null;
+    }
+    return (absoluteTrack - firstAbsoluteTrack) % 4 + 1;
+  }
+
   /// Tên file chuẩn của track số [absoluteTrack] (3–54) theo số thứ tự đĩa CD.
   ///
   /// Ví dụ: 7 → `theme02_track07.mp3` (chủ đề 2, bài nghe đầu tiên).

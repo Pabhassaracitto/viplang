@@ -17,7 +17,7 @@ class _AudioPlaylistScreenState extends State<AudioPlaylistScreen> {
       appBar: AppBar(title: const Text('List audio thông minh'), actions: [IconButton(onPressed: () => showModalBottomSheet(context: context, builder: (_) => _Options(repeat: _repeat, onRepeat: (v) { setState(() => _repeat = v); Navigator.pop(context); }, onSleep: (v) { _setSleep(v); Navigator.pop(context); })), icon: const Icon(Icons.tune), tooltip: 'Tùy chọn nghe')]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Card(child: ListTile(leading: const Icon(Icons.headphones), title: const Text('Nghe thụ động'), subtitle: Text('Lặp $_repeat lần${_sleepAfter == null ? '' : ' · tắt sau ${_sleepAfter!.inMinutes} phút'}'), trailing: const Icon(Icons.play_circle_fill))),
-        const SizedBox(height: 8), ...themes.map((t) => Card(child: ExpansionTile(leading: Text(t.iconEmoji, style: const TextStyle(fontSize: 25)), title: Text(t.titleVi), subtitle: Text(t.titleEn), children: [Padding(padding: const EdgeInsets.all(12), child: AudioPlayerWidget(themeId: t.id, trackNum: 1, title: '${t.titleEn} · Bài 1'))]))),
+        const SizedBox(height: 8), ...themes.map((t) => Card(child: ExpansionTile(leading: Text(t.iconEmoji, style: const TextStyle(fontSize: 25)), title: Text(t.titleVi), subtitle: Text(t.titleEn), children: [Padding(padding: const EdgeInsets.all(12), child: AudioPlayerWidget(themeId: t.id, trackNum: 1, title: '${t.titleEn} · Bài 1', ttsText: AllThemesRegistry.getLesson(t.id, 1)?.phases.first.contentEn))]))),
       ]),
     );
   }

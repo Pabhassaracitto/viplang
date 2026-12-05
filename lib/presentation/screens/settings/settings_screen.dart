@@ -8,6 +8,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/services/app_settings.dart';
 import '../../../core/services/audio_import_service.dart';
+import '../../../core/services/audio_folder_picker.dart';
+import '../../../core/services/learning_access_service.dart';
 import '../../../core/services/audio_path_resolver.dart';
 import '../../../core/services/download_service.dart';
 import '../../../core/services/hive_service.dart';
@@ -153,12 +155,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadAudioStats() async {
-    final stats = await DownloadService.instance.getDownloadedStats();
-    if (mounted) {
-      setState(() {
-        _audioFileCount = stats.fileCount;
-        _audioBytes = stats.totalBytes;
-      });
+    try {
+      final stats = await DownloadService.instance.getDownloadedStats();
+      if (mounted) {
+        setState(() {
+          _audioFileCount = stats.fileCount;
+          _audioBytes = stats.totalBytes;
+        });
+      }
+    } catch (e) {
+      // Storage restrictions must not hide import controls or leave them busy.
+      debugPrint('Không đọc được thống kê audio: $e');
     }
   }
 
@@ -399,7 +406,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     }
 
-    if (picked.isEmpty) return; // người dùng huỷ
+    if (!mounted || picked.isEmpty) return; // người dùng huỷ
 
     final sources = picked
         .map(
@@ -419,6 +426,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _importFromFolder() async {
     if (_busy) return;
+    if (kIsWeb) {
+      try {
+        final sources = await pickBrowserAudioFolder();
+        if (!mounted || sources.isEmpty) return;
+        await _runImport(
+          'Đang nhập ${sources.length} file MP3...',
+          () => AudioImportService.instance.importSources(sources),
+        );
+      } catch (e) {
+        _showImportError('Không chọn được thư mục. Hãy dùng Chọn file MP3: $e');
+      }
+      return;
+    }
     String? dir;
     try {
       dir = await FilePicker.getDirectoryPath(
@@ -429,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final folder = dir;
-    if (folder == null || folder.isEmpty) return; // người dùng huỷ
+    if (!mounted || folder == null || folder.isEmpty) return; // người dùng huỷ
 
     await _runImport(
       'Đang quét thư mục...',
@@ -593,6 +613,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await HiveService.progressBox.clear();
       // 2. Reset theme progress → ThemeBloc sẽ seed lại từ Registry
       await HiveService.themeBox.clear();
+      await LearningAccessService.instance.setFreeStudyEnabled(false);
       // 3. Reset SRS trên vocab (giữ từ, chỉ xóa lịch ôn)
       final vocabBox = HiveService.vocabBox;
       for (final vocab in vocabBox.values) {
@@ -626,10 +647,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _unlockThemes() async {
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Mở khóa theo chủ đề?'), content: const Text('Học tuần tự được khuyến khích để nhớ lâu hơn. Bạn cần xác nhận hai lần để mở khóa tự do.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Để sau')), ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Tiếp tục'))]));
-    if (ok != true || !mounted) return;
-    final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Xác nhận lần cuối'), content: const Text('Mở khóa tất cả chủ đề ngay bây giờ?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')), ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mở khóa'))]));
-    if (confirm == true) { for (final theme in AllThemesRegistry.getAllThemes()) { theme.isUnlocked = true; } if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã mở khóa chủ đề.'))); }
+    final access = LearningAccessService.instance;
+    if (access.isFreeStudyEnabled) {
+      await access.setFreeStudyEnabled(false);
+      if (!mounted) return;
+      setState(() {});
+      context.read<ThemeBloc>().add(LoadThemesEvent());
+      return;
+    }
+
+    var acknowledged = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, updateDialog) => AlertDialog(
+          title: const Text('Học vượt chỉ dành cho nhu cầu đặc biệt'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Khuyến khích hoàn thành từng ngày, từng chủ đề để xây nền tảng '
+                  'và ghi nhớ lâu hơn. Chỉ bật khi bạn cần ôn tập hoặc học một bài '
+                  'cụ thể. Mở khóa không tính là đã hoàn thành bài và không cộng XP.',
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: acknowledged,
+                  onChanged: (v) => updateDialog(() => acknowledged = v == true),
+                  title: const Text('Tôi hiểu và vẫn muốn học vượt'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Giữ học tuần tự'),
+            ),
+            OutlinedButton(
+              onPressed: acknowledged ? () => Navigator.pop(ctx, true) : null,
+              child: const Text('Xác nhận mở khóa'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await access.setFreeStudyEnabled(true);
+    if (!mounted) return;
+    setState(() {});
+    context.read<ThemeBloc>().add(LoadThemesEvent());
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã bật học vượt. Bạn có thể tắt để học tuần tự.')),
+    );
   }
 
   @override
@@ -670,28 +742,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: AppConstants.paddingL),
           const _SectionTitle('Lộ trình học'),
-          _Card(child: ListTile(leading: const Icon(Icons.lock_open), title: const Text('Mở khóa chủ đề tự do'), subtitle: const Text('Nên học tuần tự trước để có nền tảng'), trailing: const Icon(Icons.chevron_right), onTap: _unlockThemes)),
+          _Card(
+            child: ListTile(
+              leading: const Icon(Icons.lock_open),
+              title: Text(LearningAccessService.instance.isFreeStudyEnabled
+                  ? 'Tắt học vượt, trở về tuần tự'
+                  : 'Mở khóa học vượt (nâng cao)'),
+              subtitle: const Text('Ưu tiên học tuần tự · Học vượt cần xác nhận cảnh báo'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _unlockThemes,
+            ),
+          ),
           const SizedBox(height: AppConstants.paddingL),
 
           // ── Audio ──
           const _SectionTitle('Dữ liệu âm thanh'),
-          if (kIsWeb)
-            _Card(
-              child: ListTile(
-                leading: const Icon(Icons.cloud_done_rounded),
-                title: const Text('Phát trực tiếp từ máy chủ'),
-                subtitle: const Text(
-                  'Trên trình duyệt, audio được phát trực tiếp khi học — không cần tải hay nhập file. Muốn nghe ngoại tuyến, hãy dùng ứng dụng Android / iOS / Windows / Linux.',
-                ),
-              ),
-            )
-          else
           _Card(
             child: Column(
               children: [
                 _InfoRow(
                   icon: Icons.storage_rounded,
-                  label: 'Đã tải',
+                  label: kIsWeb ? 'Đã nhập trong trình duyệt' : 'Đã tải / nhập',
                   value: '$_audioFileCount file · ${_formatBytes(_audioBytes)}',
                 ),
                 Divider(height: 1, color: AppColors.divider),
@@ -738,7 +809,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     AppConstants.paddingS,
                   ),
                   child: Text(
-                    'Chọn file hoặc cả thư mục MP3 — dùng được ngay, không cần mạng.',
+                    kIsWeb
+                        ? 'Chọn file hoặc thư mục MP3. Lưu trong trình duyệt này; không tải lên máy chủ. Xóa dữ liệu trình duyệt sẽ mất audio đã nhập. Nếu không chọn được thư mục, hãy chọn nhiều file.'
+                        : 'Chọn file hoặc cả thư mục MP3 — dùng được ngay, không cần mạng.',
                     style: AppTextStyles.bodySmall.copyWith(
                       color: AppColors.textSecondary,
                     ),
@@ -747,16 +820,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Divider(height: 1, color: AppColors.divider),
                 _ActionRow(
                   icon: Icons.download_rounded,
-                  label: 'Tải lại file còn thiếu',
+                  label: kIsWeb ? 'Audio máy chủ được phát trực tiếp khi học' : 'Tải lại file còn thiếu',
                   onTap: _redownloadMissing,
-                  enabled: !_busy,
+                  enabled: !_busy && !kIsWeb,
                 ),
                 Divider(height: 1, color: AppColors.divider),
                 _ActionRow(
                   icon: Icons.refresh_rounded,
                   label: 'Tải lại toàn bộ audio',
                   onTap: _redownloadAll,
-                  enabled: !_busy,
+                  enabled: !_busy && !kIsWeb,
                   danger: true,
                 ),
               ],
@@ -775,9 +848,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     setState(() => _ttsEnabled = v);
                     await HiveService.settingsBox.put('tts_enabled', v);
                   },
-                  title: const Text('Đọc từ bằng TTS'),
+                  title: const Text('Đọc từ và bài học bằng TTS'),
                   subtitle: Text(
-                    'Tắt để chỉ phát audio bài học có sẵn',
+                    'Bật để vẫn nghe được bài học khi chưa có MP3 hoặc MP3 bị lỗi. Cần giọng tiếng Anh trên thiết bị/trình duyệt.',
                     style: AppTextStyles.bodySmall,
                   ),
                   activeColor: AppColors.primary, // ignore: deprecated_member_use

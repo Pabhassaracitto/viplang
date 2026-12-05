@@ -4,12 +4,13 @@ import 'package:just_audio/just_audio.dart';
 
 import 'audio_path_resolver.dart';
 import 'download_service.dart';
+import 'browser_audio_store.dart';
 import 'local_file_store.dart';
 
 /// Lớp bọc an toàn để xử lý audio logic.
 ///
 /// Thứ tự nguồn (native): file đã tải/nhập trong máy → asset đóng gói → lỗi.
-/// Thứ tự nguồn (Web): phát trực tiếp từ mirror (Supabase → GitHub Releases).
+/// Thứ tự nguồn (Web): MP3 đã nhập (IndexedDB) → mirror trực tiếp.
 class SafeAudioService {
   SafeAudioService._();
   static final SafeAudioService instance = SafeAudioService._();
@@ -20,9 +21,19 @@ class SafeAudioService {
     String themeId,
     int trackNum,
   ) async {
-    // Web: không có file cục bộ → stream trực tiếp từ máy chủ.
+    // Web: user-selected bytes take priority over streaming.
     if (kIsWeb) {
       final fileName = AudioPathResolver.instance.getFileName(themeId, trackNum);
+      final imported = await BrowserAudioStore.read(fileName);
+      if (imported != null) {
+        try {
+          await player.setUrl(Uri.dataFromBytes(imported,
+              mimeType: 'audio/mpeg').toString());
+          return;
+        } catch (e) {
+          debugPrint('⚠️ MP3 đã nhập không phát được: $e');
+        }
+      }
       await _setStreamingSource(player, fileName);
       return;
     }
@@ -84,7 +95,8 @@ class SafeAudioService {
     // Web: sẵn sàng nếu track nằm trong danh sách file trên máy chủ.
     if (kIsWeb) {
       final fileName = AudioPathResolver.instance.getFileName(themeId, trackNum);
-      return AudioPathResolver.instance.isServerFileAvailable(fileName);
+      return await BrowserAudioStore.contains(fileName) ||
+          AudioPathResolver.instance.isServerFileAvailable(fileName);
     }
 
     final path = await AudioPathResolver.instance.getListeningPath(
