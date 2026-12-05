@@ -78,7 +78,20 @@ jobs:
         run: flutter pub run flutter_launcher_icons || true
       - name: Build APK (ARM64 only)
         run: |
-          flutter build apk --release --target-platform android-arm64 -v
+          set +e
+          flutter build apk --release --target-platform android-arm64 > apk_build.log 2>&1
+          code=$?
+          cat apk_build.log
+          if [ "$code" -ne 0 ]; then
+            python3 - <<'PYBUILD'
+          from pathlib import Path
+          text = Path('apk_build.log').read_text()[-9000:]
+          for i in range(0, len(text), 3000):
+              chunk = text[i:i + 3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::Android build: {chunk}')
+          PYBUILD
+            exit "$code"
+          fi
           mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/VipLang-Android-ARM64-${{ env.TAG_NAME }}.apk"
       - name: Build AppBundle (Optional - for Google Play)
         run: |
